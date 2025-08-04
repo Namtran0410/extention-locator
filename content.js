@@ -1,50 +1,58 @@
 function getBestLocator(el) {
+  if (!el) return null;
+
+  let base = '';
+  const frame = el.ownerDocument?.defaultView?.frameElement;
+  if (frame) {
+    const src = frame.getAttribute('src') || '[inline iframe]';
+    base = `[${src}] >> `;
+  }
+
   if (el.dataset && el.dataset.testid) {
-    return `getByTestId('${el.dataset.testid}')`;
+    return base + `getByTestId('${el.dataset.testid}')`;
   }
   if (el.getAttribute('placeholder')) {
-    return `getByPlaceholder('${el.getAttribute('placeholder')}')`;
+    return base + `getByPlaceholder('${el.getAttribute('placeholder')}')`;
   }
   if (el.innerText && el.innerText.trim().length > 0 && el.innerText.length < 100) {
-    return `getByText('${el.innerText.trim()}')`;
+    return base + `getByText('${el.innerText.trim()}')`;
   }
   if (el.getAttribute('aria-label')) {
-    return `getByAriaLabel('${el.getAttribute('aria-label')}')`;
+    return base + `getByAriaLabel('${el.getAttribute('aria-label')}')`;
   }
   if (el.getAttribute('alt')) {
-    return `getByAlt('${el.getAttribute('alt')}')`;
+    return base + `getByAlt('${el.getAttribute('alt')}')`;
   }
   if (el.getAttribute('title')) {
-    return `getByTitle('${el.getAttribute('title')}')`;
+    return base + `getByTitle('${el.getAttribute('title')}')`;
   }
   if (el.getAttribute('role')) {
-    return `getByRole('${el.getAttribute('role')}')`;
+    return base + `getByRole('${el.getAttribute('role')}')`;
   }
 
   const tag = el.tagName.toLowerCase();
-  const all = Array.from(document.querySelectorAll(tag));
+  const all = Array.from(el.ownerDocument.querySelectorAll(tag));
   const index = all.indexOf(el);
-  return `getByContext().locator('${tag} >> nth=${index}')`;
+  return base + `getByContext().locator('${tag} >> nth=${index}')`;
 }
 
 let lastBox = null;
 let currentLocator = null;
 
-// ✅ Highlight và hiển thị locator khi hover
-document.addEventListener('mouseover', function (e) {
+function handleMouseOver(e) {
   chrome.storage.sync.get('xpathEnabled', ({ xpathEnabled }) => {
     if (!xpathEnabled) return;
 
-    // ✅ Chỉ highlight khi đang bật
-    e.target.style.outline = '2px solid red';
+    const el = e.target;
+    el.style.outline = '2px solid red';
 
-    const locator = getBestLocator(e.target);
+    const locator = getBestLocator(el);
     currentLocator = locator;
     console.log('Hover Locator:', locator);
 
     if (lastBox) lastBox.remove();
 
-    const box = document.createElement('div');
+    const box = el.ownerDocument.createElement('div');
     box.innerText = locator;
     box.style = `
       position: fixed;
@@ -58,18 +66,26 @@ document.addEventListener('mouseover', function (e) {
       font-family: monospace;
       border-radius: 4px;
     `;
-    document.body.appendChild(box);
+    el.ownerDocument.body.appendChild(box);
     lastBox = box;
+
+    setTimeout(() => {
+      if (lastBox === box) {
+        lastBox.remove();
+        lastBox = null;
+      }
+    }, 3000);
   });
-}, true);
+}
 
+function handleMouseOut(e) {
+  chrome.storage.sync.get('xpathEnabled', ({ xpathEnabled }) => {
+    if (!xpathEnabled) return;
+    e.target.style.outline = '';
+  });
+}
 
-document.addEventListener('mouseout', function (e) {
-  e.target.style.outline = '';
-});
-
-// ✅ Copy vào clipboard khi nhấn Ctrl + C (hoặc Cmd + C trên Mac)
-document.addEventListener('keydown', function (e) {
+function handleKeydown(e) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
     if (currentLocator) {
       navigator.clipboard.writeText(currentLocator)
@@ -77,4 +93,31 @@ document.addEventListener('keydown', function (e) {
         .catch(err => console.error('Clipboard error:', err));
     }
   }
+}
+
+function attachListenersTo(doc) {
+  doc.addEventListener('mouseover', handleMouseOver, true);
+  doc.addEventListener('mouseout', handleMouseOut, true);
+  doc.addEventListener('keydown', handleKeydown, true);
+}
+
+function setupAllFrames() {
+  // Gắn cho trang chính
+  attachListenersTo(document);
+
+  // Gắn cho tất cả iframe same-origin
+  const iframes = document.querySelectorAll('iframe');
+  for (const iframe of iframes) {
+    try {
+      const iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
+      attachListenersTo(iframeDoc);
+    } catch (err) {
+      console.warn('⚠️ Không thể truy cập iframe khác origin:', iframe.src);
+    }
+  }
+}
+
+// Đợi toàn bộ DOM + iframe load xong
+window.addEventListener('load', () => {
+  setTimeout(setupAllFrames, 300); // delay nhẹ để đảm bảo iframe ready
 });
