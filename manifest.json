@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "XPath Getter",
+  "version": "1.0",
+  "description": "Click vào phần tử để lấy XPath.",
+  "permissions": ["storage", "scripting", "activeTab"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "XPath Getter"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"]
+    }
+  ]
+}
